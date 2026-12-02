@@ -1500,6 +1500,8 @@ const OpenEnquiryPage = () => {
         status={
           hoverPreview.preview ? deriveStatus(hoverPreview.preview.record) : null
         }
+        onMouseEnter={hoverPreview.cardEnter}
+        onMouseLeave={hoverPreview.leave}
       />
 
       {modalOpen && (

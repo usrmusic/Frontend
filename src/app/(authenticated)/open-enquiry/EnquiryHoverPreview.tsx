@@ -7,8 +7,8 @@
    section labels, Notes-tab note styling) so it reads as part of that panel
    rather than a new visual language.
 
-   Display-only: no buttons, and `pointer-events-none` so it can never block
-   a click on the rows it overlaps.
+   Display-only (no buttons). It stays open while the pointer is over it, so
+   long content can be read, and closes once the pointer leaves.
 
    Rendered in a portal with `position: fixed`, anchored beside the row's
    Name cell and flipped left/up when it would run off-screen. Showing,
@@ -18,7 +18,15 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import dayjs from "dayjs";
-import { CalendarDays, Check, MapPin, Phone, Sparkles, Wallet } from "lucide-react";
+import {
+  CalendarDays,
+  Headphones,
+  MapPin,
+  MessageSquare,
+  Phone,
+  Sparkles,
+  Wallet,
+} from "lucide-react";
 import type { OpenEnquiryList } from "@/src/api/enquiry";
 
 export interface PreviewItem {
@@ -27,10 +35,12 @@ export interface PreviewItem {
   quantity: number;
 }
 
-const CARD_W = 320;
+// Landscape card: details on the left, the full equipment list on the right.
+const CARD_W = 600;
 const EDGE = 16;
 const GAP = 12;
-const MAX_ITEMS = 4;
+// Safety cap for unusually long lists; real events run to ~20 items.
+const MAX_ITEMS = 30;
 
 /* Money arrives in three shapes on this endpoint: a VARCHAR string
    (total_cost_for_equipment, possibly "£4,650" or even "NaN"), a number, or
@@ -71,10 +81,12 @@ function untilEvent(date?: string) {
 function Field({
   icon: Icon,
   label,
+  multiline = false,
   children,
 }: {
   icon: typeof Phone;
   label: string;
+  multiline?: boolean;
   children: React.ReactNode;
 }) {
   return (
@@ -82,28 +94,15 @@ function Field({
       <Icon size={15} className="text-gray-400 mt-0.5 shrink-0" />
       <div className="min-w-0">
         <p className="text-xs text-gray-500 leading-tight">{label}</p>
-        <p className="text-sm text-gray-900 truncate">{children}</p>
+        <p
+          className={`text-sm text-gray-900 ${
+            multiline ? "leading-snug whitespace-pre-line line-clamp-5" : "truncate"
+          }`}
+        >
+          {children}
+        </p>
       </div>
     </div>
-  );
-}
-
-function Step({ done, label }: { done: boolean; label: string }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1 text-xs font-medium ${
-        done ? "text-primary" : "text-gray-400"
-      }`}
-    >
-      <span
-        className={`size-4 rounded-full inline-flex items-center justify-center ${
-          done ? "bg-primary text-white" : "border border-gray-300"
-        }`}
-      >
-        {done && <Check size={11} strokeWidth={3} />}
-      </span>
-      {label}
-    </span>
   );
 }
 
@@ -111,10 +110,14 @@ export default function EnquiryHoverPreview({
   record,
   anchor,
   status,
+  onMouseEnter,
+  onMouseLeave,
 }: {
   record: OpenEnquiryList | null;
   anchor: HTMLElement | null;
   status: { label: string; className: string } | null;
+  onMouseEnter: () => void;
+  onMouseLeave: () => void;
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
@@ -127,10 +130,13 @@ export default function EnquiryHoverPreview({
     }
     const r = anchor.getBoundingClientRect();
     const h = cardRef.current.offsetHeight;
+    const w = cardRef.current.offsetWidth;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     let left = r.right + GAP;
-    if (left + CARD_W > vw - EDGE) left = Math.max(EDGE, r.left - CARD_W - GAP);
+    if (left + w > vw - EDGE) left = r.left - w - GAP;
+    // Neither side has room (narrow window): pin inside the viewport instead.
+    if (left < EDGE) left = Math.max(EDGE, vw - w - EDGE);
     let top = r.top - 16;
     if (top + h > vh - EDGE) top = Math.max(EDGE, vh - h - EDGE);
     setPos({ left, top });
@@ -141,8 +147,12 @@ export default function EnquiryHoverPreview({
   const user = record.users_events_user_idTousers as
     | { name?: string; contact_number?: string }
     | undefined;
+  const dj = (record.users_events_dj_idTousers as { name?: string } | undefined)
+    ?.name;
   const venue = (record.venues as { venue?: string } | undefined)?.venue;
   const eventType = record.dj_package_name as string | undefined;
+  // "Tell us more" from the public enquiry form is stored as `details`.
+  const tellUsMore = (record.details as string | undefined)?.trim();
   const date = record.date as string | undefined;
   const created = record.created_at as string | undefined;
   const items = (record.preview_items as PreviewItem[] | undefined) ?? [];
@@ -159,10 +169,13 @@ export default function EnquiryHoverPreview({
       ref={cardRef}
       role="tooltip"
       aria-label={`Preview of ${user?.name || "enquiry"}`}
-      className={`fixed z-[1050] w-[320px] bg-white rounded-2xl overflow-hidden border border-gray-100 pointer-events-none transition-[opacity,transform] duration-150 [&>div:last-child]:border-b-0 ${
-        pos ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1"
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
+      className={`fixed z-[1050] bg-white rounded-2xl overflow-hidden border border-gray-100 transition-[opacity,transform] duration-150 ${
+        pos ? "opacity-100 translate-y-0" : "opacity-0 translate-y-1 pointer-events-none"
       }`}
       style={{
+        width: `min(${CARD_W}px, calc(100vw - ${EDGE * 2}px))`,
         left: pos?.left ?? -9999,
         top: pos?.top ?? 0,
         boxShadow:
@@ -189,77 +202,84 @@ export default function EnquiryHoverPreview({
         )}
       </div>
 
-      <div className="px-5 py-4 space-y-3 border-b border-gray-100">
-        <Field icon={CalendarDays} label="Event Date">
-          {date ? dayjs(date).format("DD/MM/YYYY") : "--"}
-          {until && <span className="text-gray-400"> · {until}</span>}
-        </Field>
-        <Field icon={Sparkles} label="Event Type">
-          {eventType || "--"}
-        </Field>
-        <Field icon={MapPin} label="Location">
-          {venue || "--"}
-        </Field>
-        <Field icon={Phone} label="Mobile">
-          {user?.contact_number || "--"}
-        </Field>
-        {total ? (
-          <Field icon={Wallet} label="Quote / Deposit">
-            {gbp(total)}
-            <span className="text-gray-400">
-              {" "}
-              · {deposit ? `${gbp(deposit)} deposit` : "no deposit"}
-            </span>
-          </Field>
-        ) : null}
-      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        {/* Left — event details, Tell us more, latest note */}
+        <div className="min-w-0">
+          <div className="px-5 py-4 space-y-3">
+            <Field icon={CalendarDays} label="Event Date">
+              {date ? dayjs(date).format("DD/MM/YYYY") : "--"}
+              {until && <span className="text-gray-400"> · {until}</span>}
+            </Field>
+            <Field icon={Sparkles} label="Event Type">
+              {eventType || "--"}
+            </Field>
+            <Field icon={Headphones} label="DJ">
+              {dj || "--"}
+            </Field>
+            <Field icon={MapPin} label="Location">
+              {venue || "--"}
+            </Field>
+            <Field icon={Phone} label="Mobile">
+              {user?.contact_number || "--"}
+            </Field>
+            {total ? (
+              <Field icon={Wallet} label="Quote / Deposit">
+                {gbp(total)}
+                <span className="text-gray-400">
+                  {" "}
+                  · {deposit ? `${gbp(deposit)} deposit` : "no deposit"}
+                </span>
+              </Field>
+            ) : null}
+            <Field icon={MessageSquare} label="Tell us more" multiline>
+              {tellUsMore || "--"}
+            </Field>
+          </div>
 
-      <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-4">
-        <Step done={Boolean(record.called)} label="Called" />
-        <Step done={Boolean(record.brochure_emailed)} label="Brochure" />
-        <Step done={Boolean(record.quoted)} label="Quoted" />
-      </div>
-
-      <div className="px-5 py-3 border-b border-gray-100">
-        <p className="text-sm font-semibold text-gray-900 mb-1.5">Equipment</p>
-        {items.length ? (
-          <>
-            <ul>
-              {items.slice(0, MAX_ITEMS).map((it) => (
-                <li
-                  key={it.id}
-                  className="py-1 border-b border-gray-200 last:border-0 flex justify-between gap-3 text-sm"
-                >
-                  <span className="text-gray-700 truncate">{it.name}</span>
-                  <span className="text-gray-400 shrink-0">×{it.quantity}</span>
-                </li>
-              ))}
-            </ul>
-            {items.length > MAX_ITEMS && (
-              <p className="text-xs font-medium text-primary mt-1">
-                +{items.length - MAX_ITEMS} more
+          {latestNote?.notes && (
+            <div className="px-5 py-3 border-t border-gray-100">
+              <p className="text-sm font-semibold text-gray-900 mb-1.5">Latest Note</p>
+              {latestNote.created_at && (
+                <p className="text-xs leading-tight text-gray-400">
+                  {dayjs(latestNote.created_at).format("DD/MM/YY HH:mm")}
+                </p>
+              )}
+              <p className="text-sm leading-snug text-gray-700 line-clamp-3">
+                {latestNote.notes}
               </p>
-            )}
-          </>
-        ) : (
-          <p className="text-sm text-gray-500">No equipment added yet</p>
-        )}
-      </div>
-
-      {latestNote?.notes && (
-        <div className="px-5 py-3 border-b border-gray-100">
-          <p className="text-sm font-semibold text-gray-900 mb-1.5">Latest Note</p>
-          {latestNote.created_at && (
-            <p className="text-xs leading-tight text-gray-400">
-              {dayjs(latestNote.created_at).format("DD/MM/YY HH:mm")}
-            </p>
+            </div>
           )}
-          <p className="text-sm leading-snug text-gray-700 line-clamp-3">
-            {latestNote.notes}
-          </p>
         </div>
-      )}
 
+        {/* Right — the full equipment list */}
+        <div className="min-w-0 px-5 py-4 border-l border-gray-100">
+          <p className="text-sm font-semibold text-gray-900 mb-1.5">
+            Equipment{items.length ? ` (${items.length})` : ""}
+          </p>
+          {items.length ? (
+            <>
+              <ul>
+                {items.slice(0, MAX_ITEMS).map((it) => (
+                  <li
+                    key={it.id}
+                    className="py-1 border-b border-gray-200 last:border-0 flex justify-between gap-3 text-sm"
+                  >
+                    <span className="text-gray-700 truncate">{it.name}</span>
+                    <span className="text-gray-400 shrink-0">×{it.quantity}</span>
+                  </li>
+                ))}
+              </ul>
+              {items.length > MAX_ITEMS && (
+                <p className="text-xs font-medium text-primary mt-1">
+                  +{items.length - MAX_ITEMS} more
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-gray-500">No equipment added yet</p>
+          )}
+        </div>
+      </div>
     </div>,
     document.body,
   );
@@ -267,8 +287,8 @@ export default function EnquiryHoverPreview({
 
 /* Hover timing: wait ~350ms before the first card so skimming the list
    doesn't flash cards; once one is open, moving to another row swaps almost
-   instantly. A short close delay stops the card flickering off and on
-   between adjacent rows. Only enabled on devices with a real hovering pointer — on touch,
+   instantly. A short close delay lets the pointer travel from the row into
+   the card (which keeps it open) without it vanishing. Only enabled on devices with a real hovering pointer — on touch,
    tapping a row already opens the side panel. */
 export function useEnquiryHoverPreview() {
   const [state, setStateRaw] = useState<{
@@ -317,5 +337,7 @@ export function useEnquiryHoverPreview() {
     closeT.current = setTimeout(() => setState(null), 180);
   };
 
-  return { preview: state, rowEnter, leave, hide };
+  const cardEnter = () => clear(closeT);
+
+  return { preview: state, rowEnter, leave, cardEnter, hide };
 }
