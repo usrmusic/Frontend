@@ -43,6 +43,9 @@ import { Grid, Modal } from "antd";
 import { useSearchParams } from "next/navigation";
 import { useDebounce } from "@/src/hooks/useDebounce";
 import SendBrochureModal from "./SendBrochure";
+import EnquiryHoverPreview, {
+  useEnquiryHoverPreview,
+} from "./EnquiryHoverPreview";
 import { toast } from "react-toastify";
 import { fetchEmailTemplate } from "@/src/api/enquiry";
 import { useCompanyDropdown } from "@/src/api/dropdown";
@@ -243,6 +246,27 @@ const OpenEnquiryPage = () => {
   const deleteEnquiry = useDeleteEnquiry();
   const reopenEnquiry = useReopenEnquiry();
   const router = useRouter();
+  const hoverPreview = useEnquiryHoverPreview();
+  const { hide: hideHoverPreview } = hoverPreview;
+
+  // A fixed-position card would drift away from its row on scroll, and a
+  // refetch can remove the row it points at — close it in both cases.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hideHoverPreview();
+    };
+    window.addEventListener("scroll", hideHoverPreview, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("scroll", hideHoverPreview, true);
+      window.removeEventListener("keydown", onKey);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    hideHoverPreview();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enquiryData]);
 
   // Real filters — sent to the backend as query params (status/event_type on
   // listOpenEnquiries), not applied client-side. "Status" here still means
@@ -386,6 +410,8 @@ const OpenEnquiryPage = () => {
       title: "Name",
       dataIndex: ["users_events_user_idTousers", "name"],
       key: "name",
+      // Anchor for the hover preview card (EnquiryHoverPreview).
+      className: "enquiry-name-cell",
       width: isPhone ? 105 : 150,
       ellipsis: true,
       // Server-side (see sortState above) — sorts the whole list, not just
@@ -1097,7 +1123,20 @@ const OpenEnquiryPage = () => {
                     : ""
                 }
                 onRow={(record) => ({
+                  onMouseEnter: (e) => {
+                    // No preview for the row the side panel is already showing.
+                    if (
+                      showSidePanel &&
+                      selectedRowKeys.includes(String(record?.id))
+                    ) {
+                      hoverPreview.leave();
+                      return;
+                    }
+                    hoverPreview.rowEnter(record, e.currentTarget);
+                  },
+                  onMouseLeave: hoverPreview.leave,
                   onClick: () => {
+                    hideHoverPreview();
                     try {
                       const id = record?.id;
                       if (!id) return;
@@ -1454,6 +1493,16 @@ const OpenEnquiryPage = () => {
           </aside>
         )}
       </div>
+
+      <EnquiryHoverPreview
+        record={hoverPreview.preview?.record ?? null}
+        anchor={hoverPreview.preview?.anchor ?? null}
+        status={
+          hoverPreview.preview ? deriveStatus(hoverPreview.preview.record) : null
+        }
+        onMouseEnter={hoverPreview.cardEnter}
+        onMouseLeave={hoverPreview.leave}
+      />
 
       {modalOpen && (
         <SendBrochureModal
