@@ -12,6 +12,8 @@ import { toast } from "react-toastify";
 import useRole from "@/src/hooks/useRole";
 import AccessDenied from "@/src/components/common/AccessDenied";
 import Card from "@/src/components/Card";
+import RigListPrintSheet, { useScopedPrint } from "@/src/components/common/RigListPrintSheet";
+import { buildRigPrintItems, rigPrintEventFrom } from "@/src/lib/rigList";
 
 const Page = () => {
   const { isClient } = useRole();
@@ -24,6 +26,7 @@ const Page = () => {
   const { data: eventsDropdown } = useRigListEventsDropdown(showAll);
   const { data: rigNotesData, isLoading } = useGetRigList(eventId);
   const { mutate: saveRigNotesMutation } = useSaveRigNotes();
+  const rigPrint = useScopedPrint();
 
   useEffect(() => {
     if (rigNotesData?.event?.rigList_event_notes) {
@@ -107,7 +110,14 @@ const Page = () => {
           >
             Save
           </Button>
-          <Button icon={<Printer size={14} />} className="max-sm:h-8! max-sm:px-3!">Print</Button>
+          <Button
+            icon={<Printer size={14} />}
+            disabled={!event}
+            onClick={rigPrint.print}
+            className="max-sm:h-8! max-sm:px-3!"
+          >
+            Print
+          </Button>
         </div>
       </div>
 
@@ -291,6 +301,15 @@ const Page = () => {
         </Card>
 
       </div>
+
+      {/* Printed rig list — same one-page sheet as the confirmed-event drawer.
+          Event notes print as currently typed, saved or not. */}
+      {rigPrint.printing && event && (
+        <RigListPrintSheet
+          event={rigPrintEventFrom(event, note)}
+          items={buildRigPrintItems(rigNotesData?.packages ?? [])}
+        />
+      )}
     </div>
   );
 };
