@@ -1,6 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DatePicker, Select, ConfigProvider } from "antd";
 import dayjs, { Dayjs } from "dayjs";
@@ -8,6 +7,8 @@ import { Plus, Printer, SquareCheckBig, X } from "lucide-react";
 import Input from "@/src/components/Input";
 import { useGetConfirmEvent, useAddConfirmPayment } from "@/src/api/events";
 import type { ConfirmEventPackage, ConfirmEventPayment } from "@/src/types/types";
+import RigListPrintSheet, { useScopedPrint } from "@/src/components/common/RigListPrintSheet";
+import { buildRigPrintItems, rigPrintEventFrom, type RigPackageLike } from "@/src/lib/rigList";
 
 /* The confirmed-events drawer, extracted so the dashboard's Pending Payments
    card can open the exact same drawer rather than a rebuilt lookalike that
@@ -52,7 +53,7 @@ export default function EventPaymentDrawer({ eventId, open, onClose, canAddPayme
   const [paymentDate, setPaymentDate] = useState<Dayjs | null>(dayjs());
   const [paymentMethodId, setPaymentMethodId] = useState<string | number>("");
   const [rigOpen, setRigOpen] = useState(false);
-  const [printRig, setPrintRig] = useState(false);
+  const rigPrint = useScopedPrint();
 
   // "3x Moving Head" but just "Moving Head" at qty 1 — matches Laravel.
   const packageName = (p: ConfirmEventPackage) =>
@@ -100,24 +101,6 @@ export default function EventPaymentDrawer({ eventId, open, onClose, canAddPayme
     })
     .filter((x): x is { pkg: ConfirmEventPackage; lines: string[] } => x !== null);
 
-  // window.print() reads the DOM synchronously, so it has to fire from an
-  // effect that runs after `printRig` has actually applied — same mechanism
-  // as the New Enquiry page's rig print.
-  useEffect(() => {
-    if (!printRig) return;
-    document.body.classList.add("print-scoped");
-    const cleanup = () => {
-      document.body.classList.remove("print-scoped");
-      window.removeEventListener("afterprint", cleanup);
-      setPrintRig(false);
-    };
-    window.addEventListener("afterprint", cleanup);
-    window.print();
-    return () => {
-      document.body.classList.remove("print-scoped");
-      window.removeEventListener("afterprint", cleanup);
-    };
-  }, [printRig]);
 
   const paymentsSum = (selectedEventData?.data?.event_payments || []).reduce(
     (s: number, p: ConfirmEventPayment) => s + Number(p.amount || p.payment_amount || 0),
@@ -201,7 +184,7 @@ export default function EventPaymentDrawer({ eventId, open, onClose, canAddPayme
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setPrintRig(true)}
+                          onClick={rigPrint.print}
                           className="p-1.5 text-slate-500 hover:text-primary hover:bg-white rounded-lg transition-colors"
                           aria-label="Print rig list"
                           title="Print rig list and notes"
@@ -410,86 +393,16 @@ export default function EventPaymentDrawer({ eventId, open, onClose, canAddPayme
         </aside>
       </div>
 
-      {/* Rig list print sheet — portalled to <body> so it isn't clipped by the
-          drawer's own scroll container, no total price, themed in text/rules
-          rather than filled colour so it survives "background graphics" being
-          off in the print dialog. */}
-      {printRig &&
-        createPortal(
-          <div id="print-section" className="p-2 text-black">
-            <div className="mb-4 border-b-2 border-[#719984] pb-2">
-              <h1 className="text-lg font-semibold text-[#719984]">Rig List</h1>
-              {selectedEventData?.data?.dj_package_name && (
-                <p className="text-xs">{selectedEventData.data.dj_package_name}</p>
-              )}
-            </div>
-
-            <table className="mb-5 text-xs">
-              <tbody>
-                {[
-                  ["Client", selectedEventData?.data?.users_events_user_idTousers?.name],
-                  ["Venue", selectedEventData?.data?.venues?.venue],
-                  ["Event Date", selectedEventData?.data?.date ? dayjs(selectedEventData.data.date).format("DD/MM/YYYY") : ""],
-                  [
-                    "Time",
-                    selectedEventData?.data?.start_time && selectedEventData?.data?.end_time
-                      ? `${selectedEventData.data.start_time} – ${selectedEventData.data.end_time}`
-                      : selectedEventData?.data?.start_time,
-                  ],
-                ]
-                  .filter(([, v]) => Boolean(v))
-                  .map(([label, v]) => (
-                    <tr key={String(label)}>
-                      <td className="pr-4 align-top font-medium">{label}</td>
-                      <td className="align-top">{v}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-
-            <h2 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#719984]">Equipment</h2>
-            {sortedPackages.length ? (
-              <ul className="mb-5 text-xs">
-                {sortedPackages.map((p: ConfirmEventPackage) => (
-                  <li key={p.id} className="border-b border-gray-300 py-1.5">
-                    <span className="font-medium">{packageLabel(p)}</span>
-                    {p.notes && (
-                      <>
-                        {" — "}
-                        <span className="whitespace-pre-line italic" dangerouslySetInnerHTML={{ __html: p.notes }} />
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mb-5 text-xs italic">No items selected</p>
-            )}
-
-            <h2 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-[#719984]">Rig Notes</h2>
-            {/* Same title/notes rules as the on-screen rig list above, so the
-                printout doesn't repeat the equipment name where the note text
-                already carries its own heading. */}
-            {rigListItems.length ? (
-              <ul className="text-xs">
-                {rigListItems.map(({ pkg, lines }) => (
-                  <li key={pkg.id} className="border-b border-gray-300 py-1.5">
-                    <p className="font-medium">{packageLabel(pkg)}</p>
-                    {lines.map((line, i) => (
-                      <p key={i} dangerouslySetInnerHTML={{ __html: line }} />
-                    ))}
-                    {pkg.notes && (
-                      <p className="italic" dangerouslySetInnerHTML={{ __html: `Notes: ${pkg.notes}` }} />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs italic">No rig notes</p>
-            )}
-          </div>,
-          document.body,
-        )}
+      {/* Printed rig list — same one-page sheet as the Rig List page. */}
+      {rigPrint.printing && (
+        <RigListPrintSheet
+          event={{
+            ...rigPrintEventFrom(selectedEventData?.data),
+            company: selectedEventData?.data?.company_names?.name ?? null,
+          }}
+          items={buildRigPrintItems(sortedPackages as RigPackageLike[])}
+        />
+      )}
     </>
   );
 }

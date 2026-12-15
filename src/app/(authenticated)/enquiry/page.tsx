@@ -1196,20 +1196,40 @@ const NewEnquiryPageInner = () => {
       return;
     }
 
-    const newExtra: CustomExtra = {
-      tempId: `custom-${Date.now()}`,
-      equipment_id: equipmentId,
-      name: addEquipForm.name,
-      sell_price: Number(addEquipForm.sell_price) || 0,
-      cost_price: Number(addEquipForm.cost_price) || 0,
-      quantity,
-      notes: "",
-      rig_notes: "",
-    };
-    editCustomExtras((prev) => [...prev, newExtra]);
+    const sellPrice = Number(addEquipForm.sell_price) || 0;
+
+    // The item is created in the main Equipment list, so it belongs in the
+    // normal Extras list like any other equipment — not a separate row that
+    // looks like it only exists for this client. Refetch Extras, then tick it
+    // there with this quantity and price.
+    await queryClient.refetchQueries({ queryKey: ["package-data"], type: "active" });
+    const inExtras = queryClient
+      .getQueriesData<{ data?: { extras?: ExtraItem[] } }>({ queryKey: ["package-data"] })
+      .some(([, d]) => (d?.data?.extras ?? []).some((e) => String(e.id) === String(equipmentId)));
+
+    if (equipmentId && inExtras) {
+      const key = String(equipmentId);
+      editSelectedExtras((prev) => ({ ...prev, [key]: true }));
+      editExtrasQty((prev) => ({ ...prev, [key]: quantity }));
+      editExtrasPrice((prev) => ({ ...prev, [key]: sellPrice }));
+    } else {
+      // Extras list not loaded yet (e.g. no DJ/date picked): keep it as a
+      // row on this enquiry so it is still saved with the booking.
+      const newExtra: CustomExtra = {
+        tempId: `custom-${Date.now()}`,
+        equipment_id: equipmentId,
+        name: addEquipForm.name,
+        sell_price: sellPrice,
+        cost_price: Number(addEquipForm.cost_price) || 0,
+        quantity,
+        notes: "",
+        rig_notes: "",
+      };
+      editCustomExtras((prev) => [...prev, newExtra]);
+    }
     setAddEquipModalOpen(false);
     resetAddEquipForm();
-    toast.success("Equipment added");
+    toast.success("Equipment added to Packages → Equipment and this enquiry");
   };
 
   const initialValues: EnquiryFormValues = {
