@@ -13,7 +13,7 @@ import useRole from "@/src/hooks/useRole";
 import AccessDenied from "@/src/components/common/AccessDenied";
 import Card from "@/src/components/Card";
 import RigListPrintSheet, { useScopedPrint } from "@/src/components/common/RigListPrintSheet";
-import { buildRigPrintItems, rigPrintEventFrom } from "@/src/lib/rigList";
+import { buildRigPrintItems, formatRigTime, rigPrintEventFrom } from "@/src/lib/rigList";
 
 const Page = () => {
   const { isClient } = useRole();
@@ -277,7 +277,9 @@ const Page = () => {
                     <div>
                       <p className="text-xs text-gray-400 mb-0.5">Access Time</p>
                       <p className="font-medium text-gray-900 text-sm">
-                        {event.access_time !== "N/A" ? formatTime(event.access_time) : "N/A"}
+                        {/* Free text like "Saturday early hours at 2am" is shown as typed;
+                            only real times are reformatted. */}
+                        {formatRigTime(event.access_time)}
                       </p>
                     </div>
                   )}
