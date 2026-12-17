@@ -392,6 +392,10 @@ const NewEnquiryPageInner = () => {
 
   // Editable Notes modal
   const [notesModalOpen, setNotesModalOpen] = useState(false);
+  // Bumped by the notes popup's Save on an existing event: the effect below
+  // then saves the whole form, exactly like the Update button.
+  const [notesSaveRequest, setNotesSaveRequest] = useState(0);
+  const handledNotesSaveRequest = useRef(0);
   const [notesEditValues, setNotesEditValues] = useState({ notes: "", rig_notes: "" });
   const notesOnSaveRef = useRef<((notes: string, rig_notes: string) => void) | null>(null);
 
@@ -530,6 +534,29 @@ const NewEnquiryPageInner = () => {
   const updateEnquiry = useUpdateEnquiry();
   const addEquipmentMutation = useAddEquipment();
   const formikRef = useRef<FormikProps<EnquiryFormValues>>(null);
+
+  // Notes popup "Save" on an existing event saves the whole form (same submit
+  // as Update). It runs from an effect so the note is already in state when
+  // the form is submitted — submitting straight from the click handler would
+  // send the form without it. New enquiries keep the old behaviour (the note
+  // waits for the first Save), since saving would create the enquiry.
+  useEffect(() => {
+    if (!notesSaveRequest || notesSaveRequest === handledNotesSaveRequest.current) return;
+    handledNotesSaveRequest.current = notesSaveRequest;
+    const form = formikRef.current;
+    if (!form) return;
+    saveSucceededRef.current = false;
+    (async () => {
+      try {
+        await form.submitForm();
+      } catch {
+        // Reported below like any other failed save.
+      }
+      if (!saveSucceededRef.current) {
+        toast.error("The note was added but the event wasn't saved. Please check the form and click Update.");
+      }
+    })();
+  }, [notesSaveRequest]);
   const router = useRouter();
   const queryClient = useQueryClient();
   const { data: enquiryItem } = useGetEnquiry(editId ?? undefined);
@@ -2966,6 +2993,8 @@ const NewEnquiryPageInner = () => {
               onClick={() => {
                 notesOnSaveRef.current?.(notesEditValues.notes, notesEditValues.rig_notes);
                 setNotesModalOpen(false);
+                // Existing event: save it now, like Update (see effect above).
+                if (editId) setNotesSaveRequest((n) => n + 1);
               }}
             >
               Save
