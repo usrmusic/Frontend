@@ -537,14 +537,38 @@ button:hover {
   fill: #fff !important;
 }
 
+/* Error keeps a red so a failure still reads as one, but in the same style
+   as the others (solid fill, white text/icon, rounded) and a softer red that
+   sits with the sage theme, instead of the library's white "light" card. */
+.Toastify__toast--error {
+  background: #c25e57 !important;
+  color: #fff !important;
+  border-radius: 12px !important;
+}
+
+.Toastify__toast--error .Toastify__toast-icon svg {
+  fill: #fff !important;
+}
+
+/* Close ✕ vertically centred on the same line as the icon and text, rather
+   than pinned to the top corner; the toast gets right padding so a long
+   message never runs underneath it. */
+.Toastify__toast {
+  padding-right: 40px !important;
+}
+
 .Toastify__close-button {
   color: #fff !important;
   opacity: 0.85 !important;
+  top: 50% !important;
+  right: 14px !important;
+  transform: translateY(-50%);
 }
 
 .Toastify__progress-bar--success,
 .Toastify__progress-bar--warning,
-.Toastify__progress-bar--info {
+.Toastify__progress-bar--info,
+.Toastify__progress-bar--error {
   background: rgba(255, 255, 255, 0.6) !important;
 }
 /* ── Mobile safety nets for Ant Design primitives ───────────────────────────
